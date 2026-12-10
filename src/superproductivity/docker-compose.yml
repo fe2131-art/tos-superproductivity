@@ -1,0 +1,140 @@
+version: "3.8"
+
+services:
+  __APP_ID__:
+    # Official Super
+    # Productivity image
+    # (johannesjo/
+    # super-productivity on
+    # Docker Hub, the
+    # project's own image),
+    # version-pinned to the
+    # v20.3.2 tag for amd64
+    # and arm64 (verified from
+    # the Docker Hub and
+    # registry APIs), not
+    # latest. The image is
+    # bundled unmodified.
+    # Super Productivity is
+    # MIT licensed, bundled
+    # dependencies under their
+    # own licences, and the
+    # Super Productivity name
+    # is a trademark of its
+    # owner (see the .lang,
+    # disclosed in all 26
+    # languages). It is a
+    # to-do list, time tracker
+    # and daily planner served
+    # as static files by nginx
+    # in one container on this
+    # one port; no external
+    # database is used.
+    image: johannesjo/super-productivity:v20.3.2
+    container_name: __APP_ID__
+    restart: unless-stopped
+    # No volumes are mounted
+    # on purpose. The server
+    # stores nothing: tasks,
+    # projects, notes and
+    # settings live only in
+    # the user's browser
+    # (browser storage for
+    # this address), not on
+    # the NAS, so there is no
+    # app data folder to
+    # persist or back up.
+    # Privacy: clearing
+    # browser data deletes
+    # them, so use the app's
+    # own export/backup;
+    # deleting this app does
+    # not delete browser data
+    # (disclosed in all 26
+    # languages). Binding an
+    # empty TOS data folder
+    # over the web root would
+    # hide the UI, so no data
+    # volume is mounted (same
+    # shape as the Swagger UI
+    # package).
+    # Web interface only (80
+    # inside the container,
+    # where the image's nginx
+    # listens by default) at
+    # http://<NAS>:18398/.
+    # There is no
+    # authentication: anyone
+    # who can reach the page
+    # can open the app (each
+    # browser keeps its own
+    # data). The HTTP is
+    # unencrypted, so use it
+    # only on a trusted LAN
+    # and never expose it to
+    # the internet (see the
+    # .lang, disclosed in all
+    # 26 languages). Only this
+    # one host port is
+    # published.
+    ports:
+      - "18398:80"
+    environment:
+      - TZ=${TZ:-Asia/Shanghai}
+      # Keep the image default
+      # explicit: nginx listens
+      # on port 80 inside the
+      # container. No WebDAV
+      # sync variables are set,
+      # so no sync provider is
+      # preconfigured and no
+      # credential is packaged.
+      - APP_PORT=80
+    user: "0:0"
+    # Root is explicit, because
+    # the official image
+    # declares no user and its
+    # entrypoint must start as
+    # root (it generates the
+    # nginx config from the
+    # template and starts the
+    # nginx master); the
+    # nginx workers run as
+    # uid 101 (nginx). This
+    # root exemption is
+    # disclosed in the .lang
+    # in all 26 languages.
+    # Third-party API
+    # disclosure: no external
+    # service is contacted by
+    # default; sync
+    # (SuperSync, Dropbox or
+    # WebDAV) and integrations
+    # (such as Jira, GitHub or
+    # GitLab) contact only the
+    # services the user
+    # configures in the app.
+    # The image's /webdav/
+    # proxy stays disabled
+    # (404) because no WebDAV
+    # backend is configured.
+    # This is disclosed in the
+    # .lang in all 26
+    # languages.
+    healthcheck:
+      # HTTP probe of the web
+      # root with the image's
+      # own curl (the image
+      # installs curl and jq);
+      # / answers 200 once
+      # nginx is up.
+      test: ["CMD", "curl", "--noproxy", "*", "-fsS", "-o", "/dev/null", "http://127.0.0.1:80/"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 30s
+
+x-app-meta:
+  web:
+    port: 18398
+    protocol: http
