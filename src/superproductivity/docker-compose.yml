@@ -90,37 +90,83 @@ services:
       # preconfigured and no
       # credential is packaged.
       - APP_PORT=80
-    user: "0:0"
-    # Root is explicit, because
-    # the official image
-    # declares no user and its
-    # entrypoint must start as
-    # root (it generates the
-    # nginx config from the
-    # template and starts the
-    # nginx master); the
-    # nginx workers run as
-    # uid 101 (nginx). This
-    # root exemption is
-    # disclosed in the .lang
-    # in all 26 languages.
+    # V1 remediation 2026-12-15 (campaign batch B4): runs as
+    # uid 101 (nginx), the uid the nginx workers already ran
+    # as. The nginx master binds port 80 with the container's
+    # default CAP_NET_BIND_SERVICE (precedent: audiobookshelf
+    # and blackcandy already run non-root on container port
+    # 80). The entrypoint wrapper below generates the nginx
+    # config under /tmp/nginx (pid, temp paths and the
+    # rendered server block) and starts nginx directly,
+    # bypassing the image entrypoint scripts, which cannot
+    # write to /etc/nginx as uid 101.
+    user: "101:101"
     # Third-party API
     # disclosure: no external
     # service is contacted by
-    # default; sync
-    # (SuperSync, Dropbox or
+    # default; the server only
+    # serves static files and
+    # stores nothing, with
+    # tasks and settings kept
+    # in the user's browser.
+    # Sync (SuperSync, Dropbox,
+    # OneDrive, Nextcloud or
     # WebDAV) and integrations
-    # (such as Jira, GitHub or
-    # GitLab) contact only the
-    # services the user
-    # configures in the app.
-    # The image's /webdav/
-    # proxy stays disabled
-    # (404) because no WebDAV
-    # backend is configured.
-    # This is disclosed in the
-    # .lang in all 26
-    # languages.
+    # (such as Jira, GitHub,
+    # GitLab or Unsplash)
+    # contact only the services
+    # the user configures in
+    # the app. The built-in
+    # update check runs only in
+    # the desktop app, not in
+    # this web build, and no
+    # telemetry is sent. No
+    # WebDAV backend is
+    # configured, so the
+    # rendered template answers
+    # /webdav/ with 404. This
+    # is disclosed in the .lang
+    # in all 26 languages.
+    # Wrapper: generate the nginx config under /tmp/nginx on
+    # every start (the image's own entrypoint scripts cannot
+    # write /etc/nginx as uid 101, and stock nginx.conf points
+    # pid and temp paths at root-owned locations): render the
+    # server template with envsubst, write a nginx.conf with
+    # pid and all five temp paths under /tmp/nginx, then exec
+    # nginx directly. WebDAV/sync environment variables are
+    # not set, so the sync-config override cannot be written
+    # as uid 101; configure sync in the app UI instead.
+    entrypoint:
+      - /bin/sh
+      - -c
+      - |
+        set -e
+        mkdir -p /tmp/nginx/conf.d /tmp/nginx/client_temp /tmp/nginx/proxy_temp /tmp/nginx/fastcgi_temp /tmp/nginx/uwsgi_temp /tmp/nginx/scgi_temp
+        if [ -n "$${WEBDAV_BASE_URL:-}$${WEBDAV_USERNAME:-}$${WEBDAV_SYNC_FOLDER_PATH:-}$${SYNC_INTERVAL:-}$${IS_COMPRESSION_ENABLED:-}$${IS_ENCRYPTION_ENABLED:-}" ]; then echo '[entrypoint] WARNING: WebDAV/sync environment variables are set, but the sync-config override file cannot be written as uid 101; configure sync in the app UI instead' >&2; fi
+        envsubst '$${APP_PORT} $${WEBDAV_BACKEND}' < /etc/nginx/templates/default.conf.template > /tmp/nginx/conf.d/default.conf
+        cat > /tmp/nginx/nginx.conf <<'EOF'
+        user nginx;
+        worker_processes auto;
+        error_log /var/log/nginx/error.log notice;
+        pid /tmp/nginx/nginx.pid;
+        events {
+            worker_connections 1024;
+        }
+        http {
+            include /etc/nginx/mime.types;
+            default_type application/octet-stream;
+            access_log /var/log/nginx/access.log combined;
+            sendfile on;
+            keepalive_timeout 65;
+            client_body_temp_path /tmp/nginx/client_temp;
+            proxy_temp_path /tmp/nginx/proxy_temp;
+            fastcgi_temp_path /tmp/nginx/fastcgi_temp;
+            uwsgi_temp_path /tmp/nginx/uwsgi_temp;
+            scgi_temp_path /tmp/nginx/scgi_temp;
+            include /tmp/nginx/conf.d/*.conf;
+        }
+        EOF
+        exec nginx -c /tmp/nginx/nginx.conf -g 'daemon off;'
     healthcheck:
       # HTTP probe of the web
       # root with the image's
